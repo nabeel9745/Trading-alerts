@@ -407,4 +407,10 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["health"]:
         h = DATA / "healthy"
         sys.exit(0 if h.exists() and time.time() - h.stat().st_mtime < 45 else 1)
-    main()
+    # Windows pipes can default to a code page that cannot encode ₹.
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("Bot stopped.")

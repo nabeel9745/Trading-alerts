@@ -162,18 +162,33 @@ class Tests(unittest.TestCase):
             os.environ, DATA=str(bot.DATA), NSE_AUTHORIZED="no", TELEGRAM_ENABLED="no"
         )
 
+        # Reproduce legacy Windows pipe encoding even on Linux.
+        env["PYTHONIOENCODING"] = "cp1252"
+
         def replay(marker):
+            signal = bot.DATA / marker
+            signal.unlink(missing_ok=True)
             with subprocess.Popen(
                 [sys.executable, "-u", "bot.py"],
                 env=env,
                 stdout=subprocess.PIPE,
-                text=True,
+                encoding="utf-8",
             ) as p:
                 try:
-                    for _ in range(100):
-                        if (bot.DATA / marker).exists():
-                            time.sleep(0.55)
-                            break
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        if p.poll() is not None:
+                            self.fail(f"service exited with {p.returncode}")
+                        if signal.exists():
+                            db = bot.database()
+                            try:
+                                pending = db.execute(
+                                    "select count(*) from jobs where stage != 'done'"
+                                ).fetchone()[0]
+                            finally:
+                                db.close()
+                            if not pending:
+                                break
                         time.sleep(0.05)
                     else:
                         self.fail("service timeout")
@@ -187,4 +202,5 @@ class Tests(unittest.TestCase):
         out = replay("healthy")
         self.assertIn("Feed recovered", out)
         self.assertEqual(out.count("New order"), 1)
+        self.assertIn("₹125 crore", out)
         self.assertNotIn("New order", replay("healthy"))
